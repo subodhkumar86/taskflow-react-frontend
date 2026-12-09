@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { extractErrorMessage } from '../api/client';
 import { projectApi, taskApi } from '../api/services';
+import { useToast } from '../context/ToastContext';
 
 function defaultDueDateInput() {
   const date = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
@@ -14,6 +15,7 @@ function defaultDueDateInput() {
 export default function CreateTaskPage() {
   const { projectId: routeProjectId } = useParams();
   const navigate = useNavigate();
+  const toast = useToast();
 
   const [projects, setProjects] = useState([]);
   const [users, setUsers] = useState([]);
@@ -41,13 +43,13 @@ export default function CreateTaskPage() {
           setProjectId(String(fetchedProjects[0].id));
         }
 
-        const firstRegularUser = fetchedUsers.find((u) => u.role === 'user') || fetchedUsers[0];
-        if (firstRegularUser) {
-          setAssignedTo(String(firstRegularUser.id));
+        const defaultAssignee = fetchedUsers.find((u) => u.role === 'user') || fetchedUsers[0];
+        if (defaultAssignee) {
+          setAssignedTo(String(defaultAssignee.id));
         }
       })
       .catch((err) => {
-        setError(extractErrorMessage(err, 'Failed to load projects or users.'));
+        setError(extractErrorMessage(err, 'Could not load projects or users.'));
       })
       .finally(() => setLoading(false));
   }, [routeProjectId]);
@@ -68,34 +70,38 @@ export default function CreateTaskPage() {
         due_date: new Date(dueDate).toISOString(),
       });
 
+      toast.success('Task created and assigned.');
       navigate(`/projects/${projectId}`);
     } catch (err) {
-      setError(extractErrorMessage(err, 'Failed to create task.'));
+      setError(extractErrorMessage(err, 'Could not create task.'));
     } finally {
       setSubmitting(false);
     }
   };
 
   if (loading) {
-    return <div className="card empty-state">Loading form data...</div>;
+    return (
+      <div className="empty-card">
+        <div className="empty-title">Loading form...</div>
+      </div>
+    );
   }
 
+  const backHref = routeProjectId ? `/projects/${routeProjectId}` : '/projects';
+
   return (
-    <div style={{ maxWidth: 720, margin: '0 auto' }}>
-      <div style={{ marginBottom: '0.75rem' }}>
-        <Link
-          to={routeProjectId ? `/projects/${routeProjectId}` : '/projects'}
-          style={{ fontSize: '0.88rem', color: 'var(--primary)', fontWeight: 600 }}
-        >
-          ← Back
-        </Link>
+    <div style={{ maxWidth: 680 }}>
+      <div className="breadcrumb">
+        <Link to={backHref}>Back</Link>
+        <span>/</span>
+        <span>Create Task</span>
       </div>
 
       <div className="page-header">
         <div>
-          <h1 className="page-title">Create New Task</h1>
+          <h1 className="page-title">Create Task</h1>
           <p className="page-subtitle">
-            Assign a task with priority and due date. Past-due non-DONE tasks are automatically marked OVERDUE.
+            Assign work to a team member with priority and due date.
           </p>
         </div>
       </div>
@@ -103,9 +109,10 @@ export default function CreateTaskPage() {
       {error && <div className="alert alert-error">{error}</div>}
 
       {projects.length === 0 ? (
-        <div className="card empty-state">
-          <p>Please create a project first before creating tasks.</p>
-          <Link to="/projects" className="btn btn-primary">
+        <div className="empty-card">
+          <div className="empty-title">No projects available</div>
+          <p className="empty-text">Create a project first before adding tasks.</p>
+          <Link to="/projects" className="btn btn-primary" style={{ marginTop: '1rem' }}>
             Go to Projects
           </Link>
         </div>
@@ -114,7 +121,7 @@ export default function CreateTaskPage() {
           <form onSubmit={handleSubmit}>
             <div className="form-group">
               <label className="form-label" htmlFor="task-title">
-                Task Title *
+                Title
               </label>
               <input
                 id="task-title"
@@ -122,7 +129,7 @@ export default function CreateTaskPage() {
                 className="form-control"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="e.g. Implement OAuth refresh flow"
+                placeholder="e.g. Fix checkout timeout on slow connections"
                 required
               />
             </div>
@@ -137,14 +144,14 @@ export default function CreateTaskPage() {
                 className="form-control"
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                placeholder="Acceptance criteria, technical notes, or links..."
+                placeholder="Context, expected behavior, or checklist..."
               />
             </div>
 
             <div className="form-grid">
               <div className="form-group">
                 <label className="form-label" htmlFor="task-project">
-                  Project *
+                  Project
                 </label>
                 <select
                   id="task-project"
@@ -163,7 +170,7 @@ export default function CreateTaskPage() {
 
               <div className="form-group">
                 <label className="form-label" htmlFor="task-assignee">
-                  Assign To User *
+                  Assignee
                 </label>
                 <select
                   id="task-assignee"
@@ -174,41 +181,39 @@ export default function CreateTaskPage() {
                 >
                   {users.map((u) => (
                     <option key={u.id} value={u.id}>
-                      {u.name} ({u.role})
+                      {u.name} — {u.email}
                     </option>
                   ))}
                 </select>
               </div>
             </div>
 
+            <div className="form-group">
+              <label className="form-label">Priority</label>
+              <div className="priority-picker">
+                {['LOW', 'MEDIUM', 'HIGH'].map((level) => (
+                  <button
+                    key={level}
+                    type="button"
+                    className={`priority-option ${priority === level ? `active-${level}` : ''}`}
+                    onClick={() => setPriority(level)}
+                  >
+                    {level.charAt(0) + level.slice(1).toLowerCase()}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             <div className="form-grid">
               <div className="form-group">
-                <label className="form-label" htmlFor="task-priority">
-                  Priority *
-                </label>
-                <select
-                  id="task-priority"
-                  className="form-control"
-                  value={priority}
-                  onChange={(e) => setPriority(e.target.value)}
-                  required
-                >
-                  <option value="LOW">Low</option>
-                  <option value="MEDIUM">Medium</option>
-                  <option value="HIGH">High</option>
-                </select>
-              </div>
-
-              <div className="form-group">
                 <label className="form-label" htmlFor="task-status">
-                  Initial Status *
+                  Initial Status
                 </label>
                 <select
                   id="task-status"
                   className="form-control"
                   value={status}
                   onChange={(e) => setStatus(e.target.value)}
-                  required
                 >
                   <option value="TODO">To Do</option>
                   <option value="IN_PROGRESS">In Progress</option>
@@ -218,7 +223,7 @@ export default function CreateTaskPage() {
 
               <div className="form-group">
                 <label className="form-label" htmlFor="task-due-date">
-                  Due Date *
+                  Due Date
                 </label>
                 <input
                   id="task-due-date"
@@ -231,11 +236,8 @@ export default function CreateTaskPage() {
               </div>
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.6rem', marginTop: '0.5rem' }}>
-              <Link
-                to={routeProjectId ? `/projects/${routeProjectId}` : '/projects'}
-                className="btn btn-secondary"
-              >
+            <div className="modal-actions">
+              <Link to={backHref} className="btn btn-secondary">
                 Cancel
               </Link>
               <button type="submit" className="btn btn-primary" disabled={submitting}>

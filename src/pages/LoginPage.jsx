@@ -13,6 +13,7 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [passwordConfirmation, setPasswordConfirmation] = useState('');
   const [role, setRole] = useState('user');
+  const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
@@ -27,13 +28,13 @@ export default function LoginPage() {
         navigate(loggedInUser.role === 'admin' ? '/projects' : '/my-tasks');
       } else {
         if (password !== passwordConfirmation) {
-          setError('Password confirmation does not match.');
+          setError('Passwords do not match.');
           setSubmitting(false);
           return;
         }
         const registeredUser = await register({
-          name,
-          email,
+          name: name.trim(),
+          email: email.trim(),
           password,
           password_confirmation: passwordConfirmation,
           role,
@@ -41,172 +42,213 @@ export default function LoginPage() {
         navigate(registeredUser.role === 'admin' ? '/projects' : '/my-tasks');
       }
     } catch (err) {
-      setError(extractErrorMessage(err, 'Authentication failed. Please check your credentials.'));
+      setError(extractErrorMessage(err, 'Invalid email or password.'));
     } finally {
       setSubmitting(false);
     }
   };
 
-  const fillDemo = (demoEmail, demoPassword) => {
+  const applyAccount = (accountEmail, accountPassword) => {
     setMode('login');
-    setEmail(demoEmail);
-    setPassword(demoPassword);
+    setEmail(accountEmail);
+    setPassword(accountPassword);
     setError('');
   };
 
   return (
-    <div className="auth-page">
-      <div className="auth-card">
-        <div style={{ marginBottom: '1.25rem', textAlign: 'center' }}>
-          <h1 style={{ margin: 0, fontSize: '1.55rem', color: 'var(--primary)' }}>TaskFlow</h1>
-          <p style={{ margin: '0.25rem 0 0', fontSize: '0.9rem', color: 'var(--text-muted)' }}>
-            Task &amp; Project Management System
+    <div className="auth-shell">
+      <aside className="auth-aside">
+        <div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.7rem' }}>
+            <div className="brand-mark">TF</div>
+            <span style={{ fontWeight: 700, fontSize: '1.05rem', color: '#fff' }}>TaskFlow</span>
+          </div>
+
+          <h1 className="auth-aside-title">Keep projects moving and deadlines visible.</h1>
+          <p className="auth-aside-copy">
+            Organize team deliverables, assign priorities, and handle overdue work with clear role permissions.
           </p>
+
+          <ul className="auth-list">
+            <li>
+              <span className="auth-check">✓</span>
+              <span>Role-based access for Admins and team members</span>
+            </li>
+            <li>
+              <span className="auth-check">✓</span>
+              <span>Automatic overdue tracking for past-due tasks</span>
+            </li>
+            <li>
+              <span className="auth-check">✓</span>
+              <span>Protected status workflows and admin closure</span>
+            </li>
+          </ul>
         </div>
 
-        <div className="auth-tabs">
-          <button
-            type="button"
-            className={`auth-tab ${mode === 'login' ? 'active' : ''}`}
-            onClick={() => {
-              setMode('login');
-              setError('');
-            }}
-          >
-            Sign In
-          </button>
-          <button
-            type="button"
-            className={`auth-tab ${mode === 'register' ? 'active' : ''}`}
-            onClick={() => {
-              setMode('register');
-              setError('');
-            }}
-          >
-            Register
-          </button>
-        </div>
+        <div className="auth-aside-foot">Task &amp; Project Management System</div>
+      </aside>
 
-        {error && <div className="alert alert-error">{error}</div>}
+      <main className="auth-main">
+        <div className="auth-panel">
+          <h2 style={{ margin: '0 0 0.25rem', fontSize: '1.25rem' }}>
+            {mode === 'login' ? 'Sign in to your account' : 'Create an account'}
+          </h2>
+          <p style={{ margin: '0 0 1.25rem', fontSize: '0.86rem', color: 'var(--text-muted)' }}>
+            {mode === 'login'
+              ? 'Enter your credentials to open your workspace.'
+              : 'Register as a team member or admin.'}
+          </p>
 
-        <form onSubmit={handleSubmit}>
-          {mode === 'register' && (
+          <div className="auth-tabs">
+            <button
+              type="button"
+              className={`auth-tab ${mode === 'login' ? 'active' : ''}`}
+              onClick={() => {
+                setMode('login');
+                setError('');
+              }}
+            >
+              Sign In
+            </button>
+            <button
+              type="button"
+              className={`auth-tab ${mode === 'register' ? 'active' : ''}`}
+              onClick={() => {
+                setMode('register');
+                setError('');
+              }}
+            >
+              Register
+            </button>
+          </div>
+
+          {error && <div className="alert alert-error">{error}</div>}
+
+          <form onSubmit={handleSubmit}>
+            {mode === 'register' && (
+              <div className="form-group">
+                <label className="form-label" htmlFor="name">
+                  Full Name
+                </label>
+                <input
+                  id="name"
+                  type="text"
+                  className="form-control"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Enter your name"
+                  required
+                />
+              </div>
+            )}
+
             <div className="form-group">
-              <label className="form-label" htmlFor="name">
-                Full Name
+              <label className="form-label" htmlFor="email">
+                Email
               </label>
               <input
-                id="name"
-                type="text"
+                id="email"
+                type="email"
                 className="form-control"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="Jane Doe"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="you@company.com"
                 required
               />
             </div>
-          )}
 
-          <div className="form-group">
-            <label className="form-label" htmlFor="email">
-              Email Address
-            </label>
-            <input
-              id="email"
-              type="email"
-              className="form-control"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="name@taskflow.local"
-              required
-            />
-          </div>
-
-          <div className="form-group">
-            <label className="form-label" htmlFor="password">
-              Password
-            </label>
-            <input
-              id="password"
-              type="password"
-              className="form-control"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••••"
-              minLength={8}
-              required
-            />
-          </div>
-
-          {mode === 'register' && (
-            <>
-              <div className="form-group">
-                <label className="form-label" htmlFor="password_confirmation">
-                  Confirm Password
-                </label>
+            <div className="form-group">
+              <label className="form-label" htmlFor="password">
+                Password
+              </label>
+              <div className="password-wrap">
                 <input
-                  id="password_confirmation"
-                  type="password"
+                  id="password"
+                  type={showPassword ? 'text' : 'password'}
                   className="form-control"
-                  value={passwordConfirmation}
-                  onChange={(e) => setPasswordConfirmation(e.target.value)}
+                  style={{ paddingRight: '3.6rem' }}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
                   minLength={8}
                   required
                 />
-              </div>
-
-              <div className="form-group">
-                <label className="form-label" htmlFor="role">
-                  Role
-                </label>
-                <select
-                  id="role"
-                  className="form-control"
-                  value={role}
-                  onChange={(e) => setRole(e.target.value)}
+                <button
+                  type="button"
+                  className="password-toggle"
+                  onClick={() => setShowPassword((prev) => !prev)}
                 >
-                  <option value="user">User (View &amp; update assigned tasks)</option>
-                  <option value="admin">Admin (Manage projects, tasks &amp; overdue)</option>
-                </select>
+                  {showPassword ? 'Hide' : 'Show'}
+                </button>
               </div>
-            </>
-          )}
+            </div>
 
-          <button
-            type="submit"
-            className="btn btn-primary"
-            style={{ width: '100%', marginTop: '0.25rem' }}
-            disabled={submitting}
-          >
-            {submitting
-              ? 'Please wait...'
-              : mode === 'login'
-              ? 'Sign In'
-              : 'Create Account'}
-          </button>
-        </form>
+            {mode === 'register' && (
+              <>
+                <div className="form-group">
+                  <label className="form-label" htmlFor="password_confirmation">
+                    Confirm Password
+                  </label>
+                  <input
+                    id="password_confirmation"
+                    type="password"
+                    className="form-control"
+                    value={passwordConfirmation}
+                    onChange={(e) => setPasswordConfirmation(e.target.value)}
+                    placeholder="••••••••"
+                    minLength={8}
+                    required
+                  />
+                </div>
 
-        <div className="demo-box">
-          <div className="demo-box-title">Quick-Fill Test Credentials</div>
-          <div className="demo-buttons">
+                <div className="form-group">
+                  <label className="form-label" htmlFor="role">
+                    Account Role
+                  </label>
+                  <select
+                    id="role"
+                    className="form-control"
+                    value={role}
+                    onChange={(e) => setRole(e.target.value)}
+                  >
+                    <option value="user">User</option>
+                    <option value="admin">Admin</option>
+                  </select>
+                </div>
+              </>
+            )}
+
             <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => fillDemo('admin@taskflow.local', 'Admin@1234')}
+              type="submit"
+              className="btn btn-primary"
+              style={{ width: '100%', marginTop: '0.25rem' }}
+              disabled={submitting}
             >
-              Admin Demo
+              {submitting ? 'Signing in...' : mode === 'login' ? 'Sign In' : 'Create Account'}
             </button>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => fillDemo('user@taskflow.local', 'User@1234')}
-            >
-              User Demo
-            </button>
+          </form>
+
+          <div className="demo-strip">
+            <span className="demo-strip-label">Test accounts:</span>
+            <div className="demo-strip-btns">
+              <button
+                type="button"
+                className="btn btn-ghost btn-xs"
+                onClick={() => applyAccount('admin@taskflow.local', 'Admin@1234')}
+              >
+                Admin
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-xs"
+                onClick={() => applyAccount('user@taskflow.local', 'User@1234')}
+              >
+                User
+              </button>
+            </div>
           </div>
         </div>
-      </div>
+      </main>
     </div>
   );
 }

@@ -2,31 +2,50 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { extractErrorMessage } from '../api/client';
 import { projectApi, taskApi } from '../api/services';
+import ConfirmDialog from '../components/ConfirmDialog';
+import EditTaskModal from '../components/EditTaskModal';
+import { PlusIcon, RefreshIcon, SearchIcon } from '../components/Icons';
 import TaskTable from '../components/TaskTable';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
+
+const STATUS_TABS = [
+  { key: 'ALL', label: 'All' },
+  { key: 'OVERDUE', label: 'Overdue' },
+  { key: 'IN_PROGRESS', label: 'In Progress' },
+  { key: 'TODO', label: 'To Do' },
+  { key: 'DONE', label: 'Done' },
+  { key: 'CLOSED', label: 'Closed' },
+];
 
 export default function ProjectDetailsPage() {
   const { projectId } = useParams();
   const { user, isAdmin } = useAuth();
+  const toast = useToast();
 
   const [project, setProject] = useState(null);
+  const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [feedback, setFeedback] = useState('');
+  const [loadError, setLoadError] = useState('');
   const [busyTaskId, setBusyTaskId] = useState(null);
   const [syncing, setSyncing] = useState(false);
 
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [priorityFilter, setPriorityFilter] = useState('ALL');
+  const [search, setSearch] = useState('');
+
+  const [editingTask, setEditingTask] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
 
   const loadProject = async () => {
     setLoading(true);
-    setError('');
+    setLoadError('');
     try {
       const res = await projectApi.get(projectId);
       setProject(res.data);
     } catch (err) {
-      setError(extractErrorMessage(err, 'Failed to load project details.'));
+      setLoadError(extractErrorMessage(err, 'Could not load project.'));
     } finally {
       setLoading(false);
     }
@@ -34,45 +53,47 @@ export default function ProjectDetailsPage() {
 
   useEffect(() => {
     loadProject();
-  }, [projectId]);
+    if (isAdmin) {
+      taskApi
+        .listUsers()
+        .then((res) => setUsers(res.data || []))
+        .catch(() => {});
+    }
+  }, [projectId, isAdmin]);
 
   const tasks = project?.tasks || [];
 
-  const stats = useMemo(() => {
-    const counts = {
-      total: tasks.length,
-      TODO: 0,
-      IN_PROGRESS: 0,
-      DONE: 0,
-      OVERDUE: 0,
-      CLOSED: 0,
-    };
+  const counts = useMemo(() => {
+    const map = { ALL: tasks.length, TODO: 0, IN_PROGRESS: 0, DONE: 0, OVERDUE: 0, CLOSED: 0 };
     for (const t of tasks) {
-      if (counts[t.status] !== undefined) {
-        counts[t.status] += 1;
-      }
+      if (map[t.status] !== undefined) map[t.status] += 1;
     }
-    return counts;
+    return map;
   }, [tasks]);
 
   const filteredTasks = useMemo(() => {
+    const q = search.trim().toLowerCase();
     return tasks.filter((task) => {
       if (statusFilter !== 'ALL' && task.status !== statusFilter) return false;
       if (priorityFilter !== 'ALL' && task.priority !== priorityFilter) return false;
+      if (q) {
+        const matchTitle = task.title.toLowerCase().includes(q);
+        const matchDesc = (task.description || '').toLowerCase().includes(q);
+        const matchAssignee = (task.assignee?.name || '').toLowerCase().includes(q);
+        if (!matchTitle && !matchDesc && !matchAssignee) return false;
+      }
       return true;
     });
-  }, [tasks, statusFilter, priorityFilter]);
+  }, [tasks, statusFilter, priorityFilter, search]);
 
   const handleStatusChange = async (task, newStatus) => {
     setBusyTaskId(task.id);
-    setError('');
-    setFeedback('');
     try {
       await taskApi.updateStatus(task.id, newStatus);
-      setFeedback(`Updated "${task.title}" to ${newStatus}.`);
+      toast.success(`Updated status to ${newStatus.replace('_', ' ')}.`);
       await loadProject();
     } catch (err) {
-      setError(extractErrorMessage(err, 'Unable to update task status.'));
+      toast.error(extractErrorMessage(err, 'Could not update status.'));
     } finally {
       setBusyTaskId(null);
     }
@@ -80,79 +101,84 @@ export default function ProjectDetailsPage() {
 
   const handleCloseOverdue = async (task) => {
     setBusyTaskId(task.id);
-    setError('');
-    setFeedback('');
     try {
       await taskApi.closeOverdue(task.id);
-      setFeedback(`Closed overdue task "${task.title}".`);
+      toast.success(`Closed "${task.title}".`);
       await loadProject();
     } catch (err) {
-      setError(extractErrorMessage(err, 'Unable to close overdue task.'));
+      toast.error(extractErrorMessage(err, 'Could not close overdue task.'));
     } finally {
       setBusyTaskId(null);
     }
   };
 
-  const handleDeleteTask = async (task) => {
-    if (!window.confirm(`Delete task "${task.title}"?`)) return;
-    setBusyTaskId(task.id);
-    setError('');
-    setFeedback('');
+  const confirmDeleteTask = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
     try {
-      await taskApi.remove(task.id);
-      setFeedback(`Deleted task "${task.title}".`);
+      await taskApi.remove(deleteTarget.id);
+      toast.success(`Deleted "${deleteTarget.title}".`);
+      setDeleteTarget(null);
       await loadProject();
     } catch (err) {
-      setError(extractErrorMessage(err, 'Unable to delete task.'));
+      toast.error(extractErrorMessage(err, 'Could not delete task.'));
     } finally {
-      setBusyTaskId(null);
+      setDeleting(false);
     }
   };
 
   const handleSyncOverdue = async () => {
     setSyncing(true);
-    setError('');
-    setFeedback('');
     try {
       const res = await taskApi.syncOverdue();
       const count = res.data?.updated_count ?? 0;
-      setFeedback(`Overdue check complete (${count} newly marked OVERDUE).`);
+      toast.info(
+        count > 0
+          ? `${count} task${count === 1 ? '' : 's'} marked overdue.`
+          : 'All due dates are up to date.'
+      );
       await loadProject();
     } catch (err) {
-      setError(extractErrorMessage(err, 'Failed to sync overdue tasks.'));
+      toast.error(extractErrorMessage(err, 'Overdue sync failed.'));
     } finally {
       setSyncing(false);
     }
   };
 
   if (loading) {
-    return <div className="card empty-state">Loading project details...</div>;
+    return (
+      <div className="empty-card">
+        <div className="empty-title">Loading project...</div>
+      </div>
+    );
   }
 
   if (!project) {
     return (
-      <div className="card empty-state">
-        <p>{error || 'Project not found.'}</p>
-        <Link to="/projects" className="btn btn-secondary">
-          ← Back to Projects
+      <div className="empty-card">
+        <div className="empty-title">{loadError || 'Project not found'}</div>
+        <Link to="/projects" className="btn btn-secondary" style={{ marginTop: '1rem' }}>
+          Back to Projects
         </Link>
       </div>
     );
   }
 
+  const pct = counts.ALL > 0 ? Math.round((counts.DONE / counts.ALL) * 100) : 0;
+
   return (
     <div>
-      <div style={{ marginBottom: '0.75rem' }}>
-        <Link to="/projects" style={{ fontSize: '0.88rem', color: 'var(--primary)', fontWeight: 600 }}>
-          ← Back to Projects
-        </Link>
+      <div className="breadcrumb">
+        <Link to="/projects">Projects</Link>
+        <span>/</span>
+        <span>{project.name}</span>
       </div>
 
       <div className="page-header">
         <div>
           <h1 className="page-title">{project.name}</h1>
           <p className="page-subtitle">
-            {project.description || 'No description provided.'}
+            {project.description || 'No project description.'}
           </p>
         </div>
 
@@ -164,69 +190,62 @@ export default function ProjectDetailsPage() {
               disabled={syncing}
               onClick={handleSyncOverdue}
             >
-              {syncing ? 'Syncing...' : 'Sync Overdue Tasks'}
+              <RefreshIcon />
+              <span>{syncing ? 'Checking...' : 'Check Overdue'}</span>
             </button>
             <Link to={`/projects/${project.id}/tasks/new`} className="btn btn-primary">
-              + Create Task
+              <PlusIcon />
+              <span>Add Task</span>
             </Link>
           </div>
         )}
       </div>
 
-      <div className="kpi-grid">
-        <div className="kpi-card">
-          <div className="kpi-label">Total Tasks</div>
-          <div className="kpi-value">{stats.total}</div>
+      <div className="card" style={{ padding: '1rem 1.25rem', marginBottom: '1.25rem' }}>
+        <div className="progress-meta" style={{ marginBottom: '0.45rem' }}>
+          <span style={{ fontWeight: 600, color: 'var(--text)' }}>
+            Completion Progress ({counts.DONE}/{counts.ALL} done)
+          </span>
+          <span style={{ fontWeight: 600 }}>{pct}%</span>
         </div>
-        <div className="kpi-card">
-          <div className="kpi-label">To Do</div>
-          <div className="kpi-value">{stats.TODO}</div>
-        </div>
-        <div className="kpi-card">
-          <div className="kpi-label">In Progress</div>
-          <div className="kpi-value" style={{ color: 'var(--primary)' }}>
-            {stats.IN_PROGRESS}
-          </div>
-        </div>
-        <div className="kpi-card">
-          <div className="kpi-label">Done</div>
-          <div className="kpi-value" style={{ color: 'var(--success)' }}>
-            {stats.DONE}
-          </div>
-        </div>
-        <div className="kpi-card">
-          <div className="kpi-label">Overdue</div>
-          <div className="kpi-value" style={{ color: 'var(--danger)' }}>
-            {stats.OVERDUE}
-          </div>
-        </div>
-        <div className="kpi-card">
-          <div className="kpi-label">Closed</div>
-          <div className="kpi-value" style={{ color: 'var(--text-muted)' }}>
-            {stats.CLOSED}
-          </div>
+        <div className="progress-track">
+          <div
+            className={`progress-fill ${pct === 100 && counts.ALL > 0 ? 'complete' : ''}`}
+            style={{ width: `${pct}%` }}
+          />
         </div>
       </div>
 
-      {error && <div className="alert alert-error">{error}</div>}
-      {feedback && <div className="alert alert-success">{feedback}</div>}
+      <div className="tabs-row">
+        {STATUS_TABS.map((tab) => (
+          <button
+            key={tab.key}
+            type="button"
+            className={`tab-pill ${statusFilter === tab.key ? 'active' : ''}`}
+            onClick={() => setStatusFilter(tab.key)}
+          >
+            <span>{tab.label}</span>
+            <span className="tab-count">{counts[tab.key]}</span>
+          </button>
+        ))}
+      </div>
 
-      <div className="filter-bar">
-        <select
-          className="inline-select"
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-        >
-          <option value="ALL">All Statuses</option>
-          <option value="TODO">To Do</option>
-          <option value="IN_PROGRESS">In Progress</option>
-          <option value="DONE">Done</option>
-          <option value="OVERDUE">Overdue</option>
-          <option value="CLOSED">Closed</option>
-        </select>
+      <div className="toolbar">
+        <div className="search-box">
+          <span className="search-icon">
+            <SearchIcon />
+          </span>
+          <input
+            type="search"
+            className="search-input"
+            placeholder="Search tasks or assignees..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
 
         <select
-          className="inline-select"
+          className="filter-select"
           value={priorityFilter}
           onChange={(e) => setPriorityFilter(e.target.value)}
         >
@@ -244,7 +263,29 @@ export default function ProjectDetailsPage() {
         busyTaskId={busyTaskId}
         onStatusChange={handleStatusChange}
         onCloseOverdue={handleCloseOverdue}
-        onDeleteTask={isAdmin ? handleDeleteTask : null}
+        onEditTask={isAdmin ? setEditingTask : null}
+        onDeleteTask={isAdmin ? setDeleteTarget : null}
+      />
+
+      <EditTaskModal
+        task={editingTask}
+        users={users}
+        onClose={() => setEditingTask(null)}
+        onSaved={async () => {
+          setEditingTask(null);
+          toast.success('Task updated.');
+          await loadProject();
+        }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        title="Delete task?"
+        message={`Are you sure you want to delete "${deleteTarget?.title}"?`}
+        confirmLabel="Delete Task"
+        loading={deleting}
+        onConfirm={confirmDeleteTask}
+        onCancel={() => setDeleteTarget(null)}
       />
     </div>
   );

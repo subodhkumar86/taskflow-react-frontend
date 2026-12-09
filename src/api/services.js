@@ -59,6 +59,10 @@ export const taskApi = {
     const { data } = await laravelClient.post('/tasks', payload);
     return data;
   },
+  update: async (taskId, payload) => {
+    const { data } = await laravelClient.put(`/tasks/${taskId}`, payload);
+    return data;
+  },
   updateStatus: async (taskId, status) => {
     const { data } = await laravelClient.patch(`/tasks/${taskId}/status`, { status });
     return data;
@@ -75,7 +79,6 @@ export const taskApi = {
     const { data } = await laravelClient.delete(`/tasks/${taskId}`);
     return data;
   },
-  // Direct Django Overdue Service helpers (uses the exact same Sanctum Bearer token)
   djangoListOverdue: async () => {
     const { data } = await djangoClient.get('/overdue/tasks/');
     return data;

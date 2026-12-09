@@ -1,38 +1,49 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { extractErrorMessage } from '../api/client';
 import { taskApi } from '../api/services';
+import ConfirmDialog from '../components/ConfirmDialog';
+import EditTaskModal from '../components/EditTaskModal';
+import { PlusIcon, RefreshIcon, SearchIcon } from '../components/Icons';
 import TaskTable from '../components/TaskTable';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
+
+const STATUS_TABS = [
+  { key: 'ALL', label: 'All' },
+  { key: 'OVERDUE', label: 'Overdue' },
+  { key: 'IN_PROGRESS', label: 'In Progress' },
+  { key: 'TODO', label: 'To Do' },
+  { key: 'DONE', label: 'Done' },
+  { key: 'CLOSED', label: 'Closed' },
+];
 
 export default function TasksPage({ mode = 'all' }) {
   const { user, isAdmin } = useAuth();
+  const toast = useToast();
   const isMyTasksView = mode === 'mine' || !isAdmin;
 
   const [tasks, setTasks] = useState([]);
+  const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [feedback, setFeedback] = useState('');
   const [busyTaskId, setBusyTaskId] = useState(null);
   const [syncing, setSyncing] = useState(false);
 
-  const [statusFilter, setStatusFilter] = useState('');
-  const [priorityFilter, setPriorityFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [priorityFilter, setPriorityFilter] = useState('ALL');
+  const [search, setSearch] = useState('');
+
+  const [editingTask, setEditingTask] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
 
   const loadTasks = async () => {
     setLoading(true);
-    setError('');
     try {
-      const params = {};
-      if (statusFilter) params.status = statusFilter;
-      if (priorityFilter) params.priority = priorityFilter;
-
-      const res = isMyTasksView
-        ? await taskApi.listMine(params)
-        : await taskApi.listAll(params);
+      const res = isMyTasksView ? await taskApi.listMine() : await taskApi.listAll();
       setTasks(res.data || []);
     } catch (err) {
-      setError(extractErrorMessage(err, 'Failed to load tasks.'));
+      toast.error(extractErrorMessage(err, 'Could not load tasks.'));
     } finally {
       setLoading(false);
     }
@@ -40,18 +51,45 @@ export default function TasksPage({ mode = 'all' }) {
 
   useEffect(() => {
     loadTasks();
-  }, [isMyTasksView, statusFilter, priorityFilter]);
+    if (isAdmin) {
+      taskApi
+        .listUsers()
+        .then((res) => setUsers(res.data || []))
+        .catch(() => {});
+    }
+  }, [isMyTasksView, isAdmin]);
+
+  const counts = useMemo(() => {
+    const map = { ALL: tasks.length, TODO: 0, IN_PROGRESS: 0, DONE: 0, OVERDUE: 0, CLOSED: 0 };
+    for (const t of tasks) {
+      if (map[t.status] !== undefined) map[t.status] += 1;
+    }
+    return map;
+  }, [tasks]);
+
+  const filteredTasks = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return tasks.filter((task) => {
+      if (statusFilter !== 'ALL' && task.status !== statusFilter) return false;
+      if (priorityFilter !== 'ALL' && task.priority !== priorityFilter) return false;
+      if (q) {
+        const matchTitle = task.title.toLowerCase().includes(q);
+        const matchProj = (task.project?.name || '').toLowerCase().includes(q);
+        const matchAssignee = (task.assignee?.name || '').toLowerCase().includes(q);
+        if (!matchTitle && !matchProj && !matchAssignee) return false;
+      }
+      return true;
+    });
+  }, [tasks, statusFilter, priorityFilter, search]);
 
   const handleStatusChange = async (task, newStatus) => {
     setBusyTaskId(task.id);
-    setError('');
-    setFeedback('');
     try {
       await taskApi.updateStatus(task.id, newStatus);
-      setFeedback(`Updated "${task.title}" to ${newStatus}.`);
+      toast.success(`Status changed to ${newStatus.replace('_', ' ')}.`);
       await loadTasks();
     } catch (err) {
-      setError(extractErrorMessage(err, 'Failed to update task status.'));
+      toast.error(extractErrorMessage(err, 'Could not update status.'));
     } finally {
       setBusyTaskId(null);
     }
@@ -59,46 +97,45 @@ export default function TasksPage({ mode = 'all' }) {
 
   const handleCloseOverdue = async (task) => {
     setBusyTaskId(task.id);
-    setError('');
-    setFeedback('');
     try {
       await taskApi.closeOverdue(task.id);
-      setFeedback(`Closed overdue task "${task.title}".`);
+      toast.success(`Closed overdue task "${task.title}".`);
       await loadTasks();
     } catch (err) {
-      setError(extractErrorMessage(err, 'Failed to close overdue task.'));
+      toast.error(extractErrorMessage(err, 'Could not close overdue task.'));
     } finally {
       setBusyTaskId(null);
     }
   };
 
-  const handleDeleteTask = async (task) => {
-    if (!window.confirm(`Delete task "${task.title}"?`)) return;
-    setBusyTaskId(task.id);
-    setError('');
-    setFeedback('');
+  const confirmDeleteTask = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
     try {
-      await taskApi.remove(task.id);
-      setFeedback(`Deleted task "${task.title}".`);
+      await taskApi.remove(deleteTarget.id);
+      toast.success(`Deleted "${deleteTarget.title}".`);
+      setDeleteTarget(null);
       await loadTasks();
     } catch (err) {
-      setError(extractErrorMessage(err, 'Failed to delete task.'));
+      toast.error(extractErrorMessage(err, 'Could not delete task.'));
     } finally {
-      setBusyTaskId(null);
+      setDeleting(false);
     }
   };
 
   const handleSyncOverdue = async () => {
     setSyncing(true);
-    setError('');
-    setFeedback('');
     try {
       const res = await taskApi.syncOverdue();
       const count = res.data?.updated_count ?? 0;
-      setFeedback(`Django overdue scan finished: ${count} task(s) transitioned to OVERDUE.`);
+      toast.info(
+        count > 0
+          ? `${count} task${count === 1 ? '' : 's'} marked overdue.`
+          : 'No new overdue tasks found.'
+      );
       await loadTasks();
     } catch (err) {
-      setError(extractErrorMessage(err, 'Failed to run overdue sync.'));
+      toast.error(extractErrorMessage(err, 'Overdue sync failed.'));
     } finally {
       setSyncing(false);
     }
@@ -108,13 +145,11 @@ export default function TasksPage({ mode = 'all' }) {
     <div>
       <div className="page-header">
         <div>
-          <h1 className="page-title">
-            {isMyTasksView ? 'My Assigned Tasks' : 'All Tasks & Overdue Monitor'}
-          </h1>
+          <h1 className="page-title">{isMyTasksView ? 'My Tasks' : 'All Tasks'}</h1>
           <p className="page-subtitle">
             {isMyTasksView
-              ? 'Update progress on tasks assigned to you. Overdue tasks cannot return to In Progress.'
-              : 'Monitor tasks across all projects and close overdue tasks.'}
+              ? 'Tasks assigned to you across all projects.'
+              : 'Track every task, catch overdue deadlines, and close past-due work.'}
           </p>
         </div>
 
@@ -126,38 +161,51 @@ export default function TasksPage({ mode = 'all' }) {
               disabled={syncing}
               onClick={handleSyncOverdue}
             >
-              {syncing ? 'Syncing...' : 'Sync Overdue Tasks'}
+              <RefreshIcon />
+              <span>{syncing ? 'Checking...' : 'Check Overdue'}</span>
             </button>
             <Link to="/tasks/new" className="btn btn-primary">
-              + Create Task
+              <PlusIcon />
+              <span>New Task</span>
             </Link>
           </div>
         )}
       </div>
 
-      {error && <div className="alert alert-error">{error}</div>}
-      {feedback && <div className="alert alert-success">{feedback}</div>}
+      <div className="tabs-row">
+        {STATUS_TABS.map((tab) => (
+          <button
+            key={tab.key}
+            type="button"
+            className={`tab-pill ${statusFilter === tab.key ? 'active' : ''}`}
+            onClick={() => setStatusFilter(tab.key)}
+          >
+            <span>{tab.label}</span>
+            <span className="tab-count">{counts[tab.key]}</span>
+          </button>
+        ))}
+      </div>
 
-      <div className="filter-bar">
-        <select
-          className="inline-select"
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-        >
-          <option value="">All Statuses</option>
-          <option value="TODO">To Do</option>
-          <option value="IN_PROGRESS">In Progress</option>
-          <option value="DONE">Done</option>
-          <option value="OVERDUE">Overdue</option>
-          <option value="CLOSED">Closed</option>
-        </select>
+      <div className="toolbar">
+        <div className="search-box">
+          <span className="search-icon">
+            <SearchIcon />
+          </span>
+          <input
+            type="search"
+            className="search-input"
+            placeholder="Search by task, project, or assignee..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
 
         <select
-          className="inline-select"
+          className="filter-select"
           value={priorityFilter}
           onChange={(e) => setPriorityFilter(e.target.value)}
         >
-          <option value="">All Priorities</option>
+          <option value="ALL">All Priorities</option>
           <option value="HIGH">High Priority</option>
           <option value="MEDIUM">Medium Priority</option>
           <option value="LOW">Low Priority</option>
@@ -165,19 +213,43 @@ export default function TasksPage({ mode = 'all' }) {
       </div>
 
       {loading ? (
-        <div className="card empty-state">Loading tasks...</div>
+        <div className="empty-card">
+          <div className="empty-title">Loading tasks...</div>
+        </div>
       ) : (
         <TaskTable
-          tasks={tasks}
+          tasks={filteredTasks}
           currentUser={user}
           isAdmin={isAdmin}
           showProjectColumn
           busyTaskId={busyTaskId}
           onStatusChange={handleStatusChange}
           onCloseOverdue={handleCloseOverdue}
-          onDeleteTask={isAdmin ? handleDeleteTask : null}
+          onEditTask={isAdmin ? setEditingTask : null}
+          onDeleteTask={isAdmin ? setDeleteTarget : null}
         />
       )}
+
+      <EditTaskModal
+        task={editingTask}
+        users={users}
+        onClose={() => setEditingTask(null)}
+        onSaved={async () => {
+          setEditingTask(null);
+          toast.success('Task updated.');
+          await loadTasks();
+        }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        title="Delete task?"
+        message={`Are you sure you want to delete "${deleteTarget?.title}"?`}
+        confirmLabel="Delete Task"
+        loading={deleting}
+        onConfirm={confirmDeleteTask}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </div>
   );
 }

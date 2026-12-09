@@ -1,70 +1,111 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { getInitials } from './Badges';
+import { CheckSquareIcon, FolderIcon, LogOutIcon, MenuIcon, PlusIcon } from './Icons';
 
 export default function Layout({ children }) {
   const { user, isAdmin, logout } = useAuth();
   const navigate = useNavigate();
+  const [sidebarOpen, setSidebarOpen] = useState(false);
 
   const handleLogout = async () => {
     await logout();
     navigate('/login');
   };
 
+  const closeSidebar = () => setSidebarOpen(false);
+
   return (
-    <div>
-      <header className="navbar">
-        <div className="navbar-inner">
-          <NavLink to="/projects" className="brand">
-            <span>TaskFlow</span>
-          </NavLink>
+    <div className="app-shell">
+      {sidebarOpen && <div className="sidebar-overlay" onClick={closeSidebar} />}
 
-          <nav className="nav-links">
-            <NavLink
-              to="/projects"
-              className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
-            >
-              Projects
-            </NavLink>
-
-            {isAdmin ? (
-              <>
-                <NavLink
-                  to="/tasks"
-                  className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
-                >
-                  All Tasks
-                </NavLink>
-                <NavLink
-                  to="/tasks/new"
-                  className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
-                >
-                  + Create Task
-                </NavLink>
-              </>
-            ) : (
-              <NavLink
-                to="/my-tasks"
-                className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
-              >
-                My Assigned Tasks
-              </NavLink>
-            )}
-          </nav>
-
-          <div className="user-menu">
-            <div style={{ textAlign: 'right' }}>
-              <div style={{ fontSize: '0.86rem', fontWeight: 600 }}>{user?.name}</div>
-              <span className={`role-pill ${user?.role}`}>{user?.role}</span>
-            </div>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={handleLogout}>
-              Logout
-            </button>
+      <aside className={`sidebar ${sidebarOpen ? 'open' : ''}`}>
+        <div className="sidebar-brand">
+          <div className="brand-mark">TF</div>
+          <div>
+            <div className="brand-name">TaskFlow</div>
+            <div className="brand-sub">Project Workspace</div>
           </div>
         </div>
-      </header>
 
-      <main className="container">{children}</main>
+        <nav className="sidebar-nav">
+          <div className="nav-section-label">Workspace</div>
+
+          <NavLink
+            to="/projects"
+            onClick={closeSidebar}
+            className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
+          >
+            <FolderIcon />
+            <span>Projects</span>
+          </NavLink>
+
+          {isAdmin ? (
+            <>
+              <NavLink
+                to="/tasks"
+                onClick={closeSidebar}
+                className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
+              >
+                <CheckSquareIcon />
+                <span>All Tasks</span>
+              </NavLink>
+
+              <NavLink
+                to="/tasks/new"
+                onClick={closeSidebar}
+                className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
+              >
+                <PlusIcon />
+                <span>Create Task</span>
+              </NavLink>
+            </>
+          ) : (
+            <NavLink
+              to="/my-tasks"
+              onClick={closeSidebar}
+              className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
+            >
+              <CheckSquareIcon />
+              <span>My Tasks</span>
+            </NavLink>
+          )}
+        </nav>
+
+        <div className="sidebar-footer">
+          <div className="user-card">
+            <div className="avatar avatar-dark">{getInitials(user?.name)}</div>
+            <div className="user-card-info">
+              <div className="user-card-name">{user?.name}</div>
+              <div className="user-card-meta">
+                <span className={`role-tag role-${user?.role}`}>{user?.role}</span>
+              </div>
+            </div>
+          </div>
+          <button type="button" className="btn-signout" onClick={handleLogout}>
+            <LogOutIcon />
+            <span>Sign out</span>
+          </button>
+        </div>
+      </aside>
+
+      <div className="main-area">
+        <header className="mobile-header">
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={() => setSidebarOpen(true)}
+            aria-label="Open menu"
+          >
+            <MenuIcon />
+          </button>
+          <span className="mobile-brand">TaskFlow</span>
+          <span className={`role-tag role-${user?.role}`}>{user?.role}</span>
+        </header>
+
+        <main className="main-content">{children}</main>
+      </div>
     </div>
   );
 }

@@ -1,31 +1,37 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { extractErrorMessage } from '../api/client';
 import { projectApi } from '../api/services';
+import ConfirmDialog from '../components/ConfirmDialog';
+import { PlusIcon, SearchIcon } from '../components/Icons';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 
 export default function ProjectsPage() {
   const { isAdmin } = useAuth();
+  const toast = useToast();
 
   const [projects, setProjects] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [feedback, setFeedback] = useState('');
+  const [search, setSearch] = useState('');
 
   const [showModal, setShowModal] = useState(false);
   const [editingProject, setEditingProject] = useState(null);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState('');
+
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
 
   const loadProjects = async () => {
     setLoading(true);
-    setError('');
     try {
       const res = await projectApi.list();
       setProjects(res.data || []);
     } catch (err) {
-      setError(extractErrorMessage(err, 'Failed to load projects.'));
+      toast.error(extractErrorMessage(err, 'Could not load projects.'));
     } finally {
       setLoading(false);
     }
@@ -35,10 +41,33 @@ export default function ProjectsPage() {
     loadProjects();
   }, []);
 
+  const summary = useMemo(() => {
+    return projects.reduce(
+      (acc, p) => {
+        acc.totalTasks += p.tasks_count ?? 0;
+        acc.doneTasks += p.done_tasks_count ?? 0;
+        acc.overdueTasks += p.overdue_tasks_count ?? 0;
+        return acc;
+      },
+      { totalTasks: 0, doneTasks: 0, overdueTasks: 0 }
+    );
+  }, [projects]);
+
+  const filteredProjects = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return projects;
+    return projects.filter(
+      (p) =>
+        p.name.toLowerCase().includes(q) ||
+        (p.description || '').toLowerCase().includes(q)
+    );
+  }, [projects, search]);
+
   const openCreateModal = () => {
     setEditingProject(null);
     setName('');
     setDescription('');
+    setFormError('');
     setShowModal(true);
   };
 
@@ -46,45 +75,50 @@ export default function ProjectsPage() {
     setEditingProject(project);
     setName(project.name);
     setDescription(project.description || '');
+    setFormError('');
     setShowModal(true);
   };
 
   const handleSaveProject = async (e) => {
     e.preventDefault();
     setSaving(true);
-    setError('');
-    setFeedback('');
+    setFormError('');
 
     try {
       if (editingProject) {
-        await projectApi.update(editingProject.id, { name, description });
-        setFeedback('Project updated successfully.');
+        await projectApi.update(editingProject.id, {
+          name: name.trim(),
+          description: description.trim() || null,
+        });
+        toast.success('Project updated.');
       } else {
-        await projectApi.create({ name, description });
-        setFeedback('Project created successfully.');
+        await projectApi.create({
+          name: name.trim(),
+          description: description.trim() || null,
+        });
+        toast.success('Project created.');
       }
       setShowModal(false);
       await loadProjects();
     } catch (err) {
-      setError(extractErrorMessage(err, 'Failed to save project.'));
+      setFormError(extractErrorMessage(err, 'Failed to save project.'));
     } finally {
       setSaving(false);
     }
   };
 
-  const handleDeleteProject = async (project) => {
-    if (!window.confirm(`Delete project "${project.name}" and all of its tasks?`)) {
-      return;
-    }
-
-    setError('');
-    setFeedback('');
+  const confirmDeleteProject = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
     try {
-      await projectApi.remove(project.id);
-      setFeedback(`Deleted project "${project.name}".`);
+      await projectApi.remove(deleteTarget.id);
+      toast.success(`Deleted "${deleteTarget.name}".`);
+      setDeleteTarget(null);
       await loadProjects();
     } catch (err) {
-      setError(extractErrorMessage(err, 'Failed to delete project.'));
+      toast.error(extractErrorMessage(err, 'Failed to delete project.'));
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -95,116 +129,162 @@ export default function ProjectsPage() {
           <h1 className="page-title">Projects</h1>
           <p className="page-subtitle">
             {isAdmin
-              ? 'Create, monitor, and manage projects and task assignments.'
-              : 'Projects containing tasks assigned to you.'}
+              ? 'Manage projects, track progress, and monitor overdue work.'
+              : 'Projects with tasks currently assigned to you.'}
           </p>
         </div>
 
         {isAdmin && (
           <div className="header-actions">
             <Link to="/tasks/new" className="btn btn-secondary">
-              + Create Task
+              <PlusIcon />
+              <span>New Task</span>
             </Link>
             <button type="button" className="btn btn-primary" onClick={openCreateModal}>
-              + New Project
+              <PlusIcon />
+              <span>New Project</span>
             </button>
           </div>
         )}
       </div>
 
-      {error && <div className="alert alert-error">{error}</div>}
-      {feedback && <div className="alert alert-success">{feedback}</div>}
+      <div className="metrics-grid">
+        <div className="metric-card">
+          <div className="metric-label">Projects</div>
+          <div className="metric-value">{projects.length}</div>
+        </div>
+        <div className="metric-card">
+          <div className="metric-label">Total Tasks</div>
+          <div className="metric-value primary">{summary.totalTasks}</div>
+        </div>
+        <div className="metric-card">
+          <div className="metric-label">Completed</div>
+          <div className="metric-value success">{summary.doneTasks}</div>
+        </div>
+        <div className="metric-card">
+          <div className="metric-label">Overdue</div>
+          <div className="metric-value danger">{summary.overdueTasks}</div>
+        </div>
+      </div>
+
+      <div className="toolbar">
+        <div className="search-box">
+          <span className="search-icon">
+            <SearchIcon />
+          </span>
+          <input
+            type="search"
+            className="search-input"
+            placeholder="Search projects..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
+      </div>
 
       {loading ? (
-        <div className="card empty-state">Loading projects...</div>
-      ) : projects.length === 0 ? (
-        <div className="card empty-state">
-          <p style={{ marginBottom: isAdmin ? '1rem' : 0 }}>
-            {isAdmin
-              ? 'No projects created yet. Create your first project to begin assigning tasks.'
-              : 'You currently have no projects with assigned tasks.'}
+        <div className="empty-card">
+          <div className="empty-title">Loading projects...</div>
+        </div>
+      ) : filteredProjects.length === 0 ? (
+        <div className="empty-card">
+          <div className="empty-title">
+            {projects.length === 0 ? 'No projects yet' : 'No matching projects'}
+          </div>
+          <p className="empty-text">
+            {projects.length === 0
+              ? isAdmin
+                ? 'Create your first project to start assigning tasks.'
+                : 'Projects will appear here once tasks are assigned to you.'
+              : 'Try a different search term.'}
           </p>
-          {isAdmin && (
-            <button type="button" className="btn btn-primary" onClick={openCreateModal}>
-              + Create First Project
+          {isAdmin && projects.length === 0 && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              style={{ marginTop: '1rem' }}
+              onClick={openCreateModal}
+            >
+              Create Project
             </button>
           )}
         </div>
       ) : (
         <div className="projects-grid">
-          {projects.map((project) => (
-            <div key={project.id} className="project-card">
-              <div>
-                <h3>
-                  <Link to={`/projects/${project.id}`} style={{ color: 'var(--text)' }}>
-                    {project.name}
-                  </Link>
-                </h3>
-                <p className="project-desc">
-                  {project.description || 'No description provided.'}
-                </p>
+          {filteredProjects.map((project) => {
+            const total = project.tasks_count ?? 0;
+            const done = project.done_tasks_count ?? 0;
+            const overdue = project.overdue_tasks_count ?? 0;
+            const pct = total > 0 ? Math.round((done / total) * 100) : 0;
 
-                <div className="stats-row">
-                  <span className="stat-chip">
-                    {project.tasks_count ?? 0} Task{(project.tasks_count ?? 0) === 1 ? '' : 's'}
-                  </span>
-                  {(project.done_tasks_count ?? 0) > 0 && (
-                    <span className="stat-chip success">
-                      {project.done_tasks_count} Done
-                    </span>
-                  )}
-                  {(project.overdue_tasks_count ?? 0) > 0 && (
-                    <span className="stat-chip danger">
-                      {project.overdue_tasks_count} Overdue
-                    </span>
+            return (
+              <div key={project.id} className="project-card">
+                <div>
+                  <div className="project-card-top">
+                    <Link to={`/projects/${project.id}`} className="project-card-title">
+                      {project.name}
+                    </Link>
+                    {overdue > 0 && <span className="overdue-chip">{overdue} overdue</span>}
+                  </div>
+
+                  <p className="project-card-desc">
+                    {project.description || 'No description added yet.'}
+                  </p>
+
+                  <div className="progress-block">
+                    <div className="progress-meta">
+                      <span>
+                        {done} of {total} task{total === 1 ? '' : 's'} done
+                      </span>
+                      <span>{pct}%</span>
+                    </div>
+                    <div className="progress-track">
+                      <div
+                        className={`progress-fill ${pct === 100 && total > 0 ? 'complete' : ''}`}
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="project-card-footer">
+                  <Link to={`/projects/${project.id}`} className="btn btn-secondary btn-sm">
+                    Open Project
+                  </Link>
+
+                  {isAdmin && (
+                    <div style={{ display: 'flex', gap: '0.35rem' }}>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-xs"
+                        onClick={() => openEditModal(project)}
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost-danger btn-xs"
+                        onClick={() => setDeleteTarget(project)}
+                      >
+                        Delete
+                      </button>
+                    </div>
                   )}
                 </div>
               </div>
-
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: '0.5rem',
-                  borderTop: '1px solid var(--border)',
-                  paddingTop: '0.85rem',
-                }}
-              >
-                <Link to={`/projects/${project.id}`} className="btn btn-primary btn-sm">
-                  View Tasks →
-                </Link>
-
-                {isAdmin && (
-                  <div style={{ display: 'flex', gap: '0.4rem' }}>
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      onClick={() => openEditModal(project)}
-                    >
-                      Edit
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-outline-danger btn-sm"
-                      onClick={() => handleDeleteProject(project)}
-                    >
-                      Delete
-                    </button>
-                  </div>
-                )}
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
       {showModal && (
         <div className="modal-backdrop" onClick={() => setShowModal(false)}>
           <div className="modal-card" onClick={(e) => e.stopPropagation()}>
-            <h2 style={{ marginTop: 0, marginBottom: '1rem' }}>
-              {editingProject ? 'Edit Project' : 'Create Project'}
-            </h2>
+            <h3 className="modal-title">
+              {editingProject ? 'Edit Project' : 'New Project'}
+            </h3>
+            {formError && <div className="alert alert-error">{formError}</div>}
+
             <form onSubmit={handleSaveProject}>
               <div className="form-group">
                 <label className="form-label" htmlFor="project-name">
@@ -216,7 +296,7 @@ export default function ProjectsPage() {
                   className="form-control"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="e.g. Mobile App V2"
+                  placeholder="e.g. Mobile App Q3"
                   required
                 />
               </div>
@@ -227,19 +307,20 @@ export default function ProjectsPage() {
                 </label>
                 <textarea
                   id="project-desc"
-                  rows={4}
+                  rows={3}
                   className="form-control"
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Scope, goals, and key milestones..."
+                  placeholder="Short summary of deliverables..."
                 />
               </div>
 
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
+              <div className="modal-actions">
                 <button
                   type="button"
                   className="btn btn-secondary"
                   onClick={() => setShowModal(false)}
+                  disabled={saving}
                 >
                   Cancel
                 </button>
@@ -251,6 +332,16 @@ export default function ProjectsPage() {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        title="Delete project?"
+        message={`This will permanently remove "${deleteTarget?.name}" and all tasks inside it.`}
+        confirmLabel="Delete Project"
+        loading={deleting}
+        onConfirm={confirmDeleteProject}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </div>
   );
 }
