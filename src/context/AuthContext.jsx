@@ -6,7 +6,9 @@ const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(() => tokenStorage.getUser());
-  const [loading, setLoading] = useState(Boolean(tokenStorage.getToken()));
+  const [loading, setLoading] = useState(() =>
+    Boolean(tokenStorage.getToken() && !tokenStorage.getUser())
+  );
 
   useEffect(() => {
     const token = tokenStorage.getToken();
