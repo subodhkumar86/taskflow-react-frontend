@@ -57,6 +57,15 @@ export default function CreateTaskPage() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    if (!title.trim()) {
+      setError('Task title is required.');
+      return;
+    }
+    const parsedDue = new Date(dueDate);
+    if (!dueDate || Number.isNaN(parsedDue.getTime())) {
+      setError('Please enter a valid due date.');
+      return;
+    }
     setSubmitting(true);
 
     try {
@@ -67,7 +76,7 @@ export default function CreateTaskPage() {
         description: description.trim() || null,
         priority,
         status,
-        due_date: new Date(dueDate).toISOString(),
+        due_date: parsedDue.toISOString(),
       });
 
       toast.success('Task created and assigned.');
@@ -125,6 +134,7 @@ export default function CreateTaskPage() {
               </label>
               <input
                 id="task-title"
+                name="title"
                 type="text"
                 className="form-control"
                 value={title}
@@ -140,6 +150,7 @@ export default function CreateTaskPage() {
               </label>
               <textarea
                 id="task-description"
+                name="description"
                 rows={4}
                 className="form-control"
                 value={description}
@@ -155,6 +166,7 @@ export default function CreateTaskPage() {
                 </label>
                 <select
                   id="task-project"
+                  name="project_id"
                   className="form-control"
                   value={projectId}
                   onChange={(e) => setProjectId(e.target.value)}
@@ -174,6 +186,7 @@ export default function CreateTaskPage() {
                 </label>
                 <select
                   id="task-assignee"
+                  name="assigned_to"
                   className="form-control"
                   value={assignedTo}
                   onChange={(e) => setAssignedTo(e.target.value)}
@@ -211,6 +224,7 @@ export default function CreateTaskPage() {
                 </label>
                 <select
                   id="task-status"
+                  name="status"
                   className="form-control"
                   value={status}
                   onChange={(e) => setStatus(e.target.value)}
@@ -227,6 +241,7 @@ export default function CreateTaskPage() {
                 </label>
                 <input
                   id="task-due-date"
+                  name="due_date"
                   type="datetime-local"
                   className="form-control"
                   value={dueDate}

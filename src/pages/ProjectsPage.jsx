@@ -81,6 +81,10 @@ export default function ProjectsPage() {
 
   const handleSaveProject = async (e) => {
     e.preventDefault();
+    if (!name.trim()) {
+      setFormError('Project name is required.');
+      return;
+    }
     setSaving(true);
     setFormError('');
 

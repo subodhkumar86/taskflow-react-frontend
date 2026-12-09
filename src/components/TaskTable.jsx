@@ -112,6 +112,8 @@ export default function TaskTable({
                     <div className="actions-stack">
                       {canUpdateStatus && (
                         <select
+                          id={`task-status-${task.id}`}
+                          name={`task-status-${task.id}`}
                           className="status-select"
                           aria-label={`Status for ${task.title}`}
                           value={task.status}

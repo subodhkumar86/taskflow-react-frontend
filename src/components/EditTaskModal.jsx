@@ -35,6 +35,15 @@ export default function EditTaskModal({ task, users = [], onClose, onSaved }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (!title.trim()) {
+      setError('Task title is required.');
+      return;
+    }
+    const parsedDue = new Date(dueDate);
+    if (!dueDate || Number.isNaN(parsedDue.getTime())) {
+      setError('Please enter a valid due date.');
+      return;
+    }
     setSaving(true);
     setError('');
 
@@ -44,7 +53,7 @@ export default function EditTaskModal({ task, users = [], onClose, onSaved }) {
         description: description.trim() || null,
         assigned_to: Number(assignedTo),
         priority,
-        due_date: new Date(dueDate).toISOString(),
+        due_date: parsedDue.toISOString(),
       });
       onSaved();
     } catch (err) {
@@ -68,6 +77,7 @@ export default function EditTaskModal({ task, users = [], onClose, onSaved }) {
             </label>
             <input
               id="edit-task-title"
+              name="title"
               type="text"
               className="form-control"
               value={title}
@@ -82,6 +92,7 @@ export default function EditTaskModal({ task, users = [], onClose, onSaved }) {
             </label>
             <textarea
               id="edit-task-desc"
+              name="description"
               rows={3}
               className="form-control"
               value={description}
@@ -96,6 +107,7 @@ export default function EditTaskModal({ task, users = [], onClose, onSaved }) {
               </label>
               <select
                 id="edit-task-assignee"
+                name="assigned_to"
                 className="form-control"
                 value={assignedTo}
                 onChange={(e) => setAssignedTo(e.target.value)}
@@ -115,6 +127,7 @@ export default function EditTaskModal({ task, users = [], onClose, onSaved }) {
               </label>
               <select
                 id="edit-task-priority"
+                name="priority"
                 className="form-control"
                 value={priority}
                 onChange={(e) => setPriority(e.target.value)}
@@ -132,6 +145,7 @@ export default function EditTaskModal({ task, users = [], onClose, onSaved }) {
             </label>
             <input
               id="edit-task-due"
+              name="due_date"
               type="datetime-local"
               className="form-control"
               value={dueDate}

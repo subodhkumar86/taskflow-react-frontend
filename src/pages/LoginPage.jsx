@@ -233,7 +233,13 @@ export default function LoginPage() {
               style={{ width: '100%', marginTop: '0.25rem' }}
               disabled={submitting}
             >
-              {submitting ? 'Signing in...' : mode === 'login' ? 'Sign In' : 'Create Account'}
+              {submitting
+                ? mode === 'login'
+                  ? 'Signing in...'
+                  : 'Creating account...'
+                : mode === 'login'
+                ? 'Sign In'
+                : 'Create Account'}
             </button>
           </form>
 
