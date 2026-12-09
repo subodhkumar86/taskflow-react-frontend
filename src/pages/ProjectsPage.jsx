@@ -173,6 +173,8 @@ export default function ProjectsPage() {
             <SearchIcon />
           </span>
           <input
+            id="projects-search"
+            name="search"
             type="search"
             className="search-input"
             placeholder="Search projects..."
@@ -292,6 +294,7 @@ export default function ProjectsPage() {
                 </label>
                 <input
                   id="project-name"
+                  name="name"
                   type="text"
                   className="form-control"
                   value={name}
@@ -307,6 +310,7 @@ export default function ProjectsPage() {
                 </label>
                 <textarea
                   id="project-desc"
+                  name="description"
                   rows={3}
                   className="form-control"
                   value={description}

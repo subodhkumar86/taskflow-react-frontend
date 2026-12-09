@@ -236,6 +236,8 @@ export default function ProjectDetailsPage() {
             <SearchIcon />
           </span>
           <input
+            id="project-tasks-search"
+            name="search"
             type="search"
             className="search-input"
             placeholder="Search tasks or assignees..."
@@ -245,6 +247,8 @@ export default function ProjectDetailsPage() {
         </div>
 
         <select
+          id="project-tasks-priority"
+          name="priority"
           className="filter-select"
           value={priorityFilter}
           onChange={(e) => setPriorityFilter(e.target.value)}

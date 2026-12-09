@@ -192,6 +192,8 @@ export default function TasksPage({ mode = 'all' }) {
             <SearchIcon />
           </span>
           <input
+            id="tasks-search"
+            name="search"
             type="search"
             className="search-input"
             placeholder="Search by task, project, or assignee..."
@@ -201,6 +203,8 @@ export default function TasksPage({ mode = 'all' }) {
         </div>
 
         <select
+          id="tasks-priority"
+          name="priority"
           className="filter-select"
           value={priorityFilter}
           onChange={(e) => setPriorityFilter(e.target.value)}

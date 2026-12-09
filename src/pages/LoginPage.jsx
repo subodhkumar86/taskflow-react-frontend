@@ -132,7 +132,9 @@ export default function LoginPage() {
                 </label>
                 <input
                   id="name"
+                  name="name"
                   type="text"
+                  autoComplete="name"
                   className="form-control"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
@@ -148,7 +150,9 @@ export default function LoginPage() {
               </label>
               <input
                 id="email"
+                name="email"
                 type="email"
+                autoComplete="email"
                 className="form-control"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -164,7 +168,9 @@ export default function LoginPage() {
               <div className="password-wrap">
                 <input
                   id="password"
+                  name="password"
                   type={showPassword ? 'text' : 'password'}
+                  autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
                   className="form-control"
                   style={{ paddingRight: '3.6rem' }}
                   value={password}
@@ -191,7 +197,9 @@ export default function LoginPage() {
                   </label>
                   <input
                     id="password_confirmation"
+                    name="password_confirmation"
                     type="password"
+                    autoComplete="new-password"
                     className="form-control"
                     value={passwordConfirmation}
                     onChange={(e) => setPasswordConfirmation(e.target.value)}
@@ -207,6 +215,7 @@ export default function LoginPage() {
                   </label>
                   <select
                     id="role"
+                    name="role"
                     className="form-control"
                     value={role}
                     onChange={(e) => setRole(e.target.value)}
