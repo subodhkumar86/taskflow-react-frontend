@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { extractErrorMessage } from '../api/client';
-import { projectApi, taskApi } from '../api/services';
+import { dataCache, projectApi, taskApi } from '../api/services';
 import ConfirmDialog from '../components/ConfirmDialog';
 import EditTaskModal from '../components/EditTaskModal';
 import { PlusIcon, RefreshIcon, SearchIcon } from '../components/Icons';
@@ -23,9 +23,9 @@ export default function ProjectDetailsPage() {
   const { user, isAdmin } = useAuth();
   const toast = useToast();
 
-  const [project, setProject] = useState(null);
-  const [users, setUsers] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [project, setProject] = useState(() => dataCache.get(`projects:${projectId}`) || null);
+  const [users, setUsers] = useState(() => dataCache.get('users:list') || []);
+  const [loading, setLoading] = useState(() => !dataCache.get(`projects:${projectId}`));
   const [loadError, setLoadError] = useState('');
   const [busyTaskId, setBusyTaskId] = useState(null);
   const [syncing, setSyncing] = useState(false);
@@ -38,21 +38,32 @@ export default function ProjectDetailsPage() {
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
 
-  const loadProject = async () => {
-    setLoading(true);
+  const loadProject = async (silent = false) => {
+    const cached = dataCache.get(`projects:${projectId}`);
+    if (cached && !project) {
+      setProject(cached);
+    }
+    if (!silent && !cached) {
+      setLoading(true);
+    }
     setLoadError('');
     try {
       const res = await projectApi.get(projectId);
       setProject(res.data);
     } catch (err) {
-      setLoadError(extractErrorMessage(err, 'Could not load project.'));
+      if (!cached) {
+        setLoadError(extractErrorMessage(err, 'Could not load project.'));
+      }
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    loadProject();
+    const cached = dataCache.get(`projects:${projectId}`);
+    setProject(cached || null);
+    setLoading(!cached);
+    loadProject(Boolean(cached));
     if (isAdmin) {
       taskApi
         .listUsers()
@@ -89,9 +100,17 @@ export default function ProjectDetailsPage() {
   const handleStatusChange = async (task, newStatus) => {
     setBusyTaskId(task.id);
     try {
-      await taskApi.updateStatus(task.id, newStatus);
+      const res = await taskApi.updateStatus(task.id, newStatus);
+      const updated = res.data;
+      setProject((prev) =>
+        prev
+          ? {
+              ...prev,
+              tasks: (prev.tasks || []).map((t) => (t.id === task.id ? updated : t)),
+            }
+          : prev
+      );
       toast.success(`Updated status to ${newStatus.replace('_', ' ')}.`);
-      await loadProject();
     } catch (err) {
       toast.error(extractErrorMessage(err, 'Could not update status.'));
     } finally {
@@ -102,9 +121,17 @@ export default function ProjectDetailsPage() {
   const handleCloseOverdue = async (task) => {
     setBusyTaskId(task.id);
     try {
-      await taskApi.closeOverdue(task.id);
+      const res = await taskApi.closeOverdue(task.id);
+      const closed = res.data;
+      setProject((prev) =>
+        prev
+          ? {
+              ...prev,
+              tasks: (prev.tasks || []).map((t) => (t.id === task.id ? closed : t)),
+            }
+          : prev
+      );
       toast.success(`Closed "${task.title}".`);
-      await loadProject();
     } catch (err) {
       toast.error(extractErrorMessage(err, 'Could not close overdue task.'));
     } finally {
@@ -117,9 +144,17 @@ export default function ProjectDetailsPage() {
     setDeleting(true);
     try {
       await taskApi.remove(deleteTarget.id);
+      const deletedId = deleteTarget.id;
+      setProject((prev) =>
+        prev
+          ? {
+              ...prev,
+              tasks: (prev.tasks || []).filter((t) => t.id !== deletedId),
+            }
+          : prev
+      );
       toast.success(`Deleted "${deleteTarget.title}".`);
       setDeleteTarget(null);
-      await loadProject();
     } catch (err) {
       toast.error(extractErrorMessage(err, 'Could not delete task.'));
     } finally {

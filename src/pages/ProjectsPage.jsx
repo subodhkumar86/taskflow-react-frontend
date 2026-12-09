@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { extractErrorMessage } from '../api/client';
-import { projectApi } from '../api/services';
+import { dataCache, projectApi } from '../api/services';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { PlusIcon, SearchIcon } from '../components/Icons';
 import { useAuth } from '../context/AuthContext';
@@ -11,8 +11,8 @@ export default function ProjectsPage() {
   const { isAdmin } = useAuth();
   const toast = useToast();
 
-  const [projects, setProjects] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [projects, setProjects] = useState(() => dataCache.get('projects:list') || []);
+  const [loading, setLoading] = useState(() => !dataCache.get('projects:list'));
   const [search, setSearch] = useState('');
 
   const [showModal, setShowModal] = useState(false);
@@ -25,8 +25,10 @@ export default function ProjectsPage() {
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
 
-  const loadProjects = async () => {
-    setLoading(true);
+  const loadProjects = async (silent = false) => {
+    if (!silent && !dataCache.get('projects:list')) {
+      setLoading(true);
+    }
     try {
       const res = await projectApi.list();
       setProjects(res.data || []);
@@ -38,7 +40,7 @@ export default function ProjectsPage() {
   };
 
   useEffect(() => {
-    loadProjects();
+    loadProjects(Boolean(dataCache.get('projects:list')));
   }, []);
 
   const summary = useMemo(() => {

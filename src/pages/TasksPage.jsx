@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { extractErrorMessage } from '../api/client';
-import { taskApi } from '../api/services';
+import { dataCache, taskApi } from '../api/services';
 import ConfirmDialog from '../components/ConfirmDialog';
 import EditTaskModal from '../components/EditTaskModal';
 import { PlusIcon, RefreshIcon, SearchIcon } from '../components/Icons';
@@ -23,9 +23,10 @@ export default function TasksPage({ mode = 'all' }) {
   const toast = useToast();
   const isMyTasksView = mode === 'mine' || !isAdmin;
 
-  const [tasks, setTasks] = useState([]);
-  const [users, setUsers] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const cacheKey = isMyTasksView ? 'tasks:mine' : 'tasks:all';
+  const [tasks, setTasks] = useState(() => dataCache.get(cacheKey) || []);
+  const [users, setUsers] = useState(() => dataCache.get('users:list') || []);
+  const [loading, setLoading] = useState(() => !dataCache.get(cacheKey));
   const [busyTaskId, setBusyTaskId] = useState(null);
   const [syncing, setSyncing] = useState(false);
 
@@ -37,8 +38,10 @@ export default function TasksPage({ mode = 'all' }) {
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
 
-  const loadTasks = async () => {
-    setLoading(true);
+  const loadTasks = async (silent = false) => {
+    if (!silent && !dataCache.get(cacheKey)) {
+      setLoading(true);
+    }
     try {
       const res = isMyTasksView ? await taskApi.listMine() : await taskApi.listAll();
       setTasks(res.data || []);
@@ -50,7 +53,12 @@ export default function TasksPage({ mode = 'all' }) {
   };
 
   useEffect(() => {
-    loadTasks();
+    const cached = dataCache.get(cacheKey);
+    if (cached) {
+      setTasks(cached);
+      setLoading(false);
+    }
+    loadTasks(Boolean(cached));
     if (isAdmin) {
       taskApi
         .listUsers()
@@ -85,9 +93,9 @@ export default function TasksPage({ mode = 'all' }) {
   const handleStatusChange = async (task, newStatus) => {
     setBusyTaskId(task.id);
     try {
-      await taskApi.updateStatus(task.id, newStatus);
+      const res = await taskApi.updateStatus(task.id, newStatus);
+      setTasks((prev) => prev.map((t) => (t.id === task.id ? res.data : t)));
       toast.success(`Status changed to ${newStatus.replace('_', ' ')}.`);
-      await loadTasks();
     } catch (err) {
       toast.error(extractErrorMessage(err, 'Could not update status.'));
     } finally {
@@ -98,9 +106,9 @@ export default function TasksPage({ mode = 'all' }) {
   const handleCloseOverdue = async (task) => {
     setBusyTaskId(task.id);
     try {
-      await taskApi.closeOverdue(task.id);
+      const res = await taskApi.closeOverdue(task.id);
+      setTasks((prev) => prev.map((t) => (t.id === task.id ? res.data : t)));
       toast.success(`Closed overdue task "${task.title}".`);
-      await loadTasks();
     } catch (err) {
       toast.error(extractErrorMessage(err, 'Could not close overdue task.'));
     } finally {
@@ -113,9 +121,10 @@ export default function TasksPage({ mode = 'all' }) {
     setDeleting(true);
     try {
       await taskApi.remove(deleteTarget.id);
+      const deletedId = deleteTarget.id;
+      setTasks((prev) => prev.filter((t) => t.id !== deletedId));
       toast.success(`Deleted "${deleteTarget.title}".`);
       setDeleteTarget(null);
-      await loadTasks();
     } catch (err) {
       toast.error(extractErrorMessage(err, 'Could not delete task.'));
     } finally {

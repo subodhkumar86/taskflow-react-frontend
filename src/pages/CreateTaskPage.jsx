@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { extractErrorMessage } from '../api/client';
-import { projectApi, taskApi } from '../api/services';
+import { dataCache, projectApi, taskApi } from '../api/services';
 import { useToast } from '../context/ToastContext';
 
 function defaultDueDateInput() {
@@ -17,16 +17,24 @@ export default function CreateTaskPage() {
   const navigate = useNavigate();
   const toast = useToast();
 
-  const [projects, setProjects] = useState([]);
-  const [users, setUsers] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const cachedProjects = dataCache.get('projects:list');
+  const cachedUsers = dataCache.get('users:list');
+
+  const [projects, setProjects] = useState(() => cachedProjects || []);
+  const [users, setUsers] = useState(() => cachedUsers || []);
+  const [loading, setLoading] = useState(() => !(cachedProjects && cachedUsers));
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
-  const [projectId, setProjectId] = useState(routeProjectId || '');
+  const [projectId, setProjectId] = useState(
+    () => routeProjectId || (cachedProjects?.[0] ? String(cachedProjects[0].id) : '')
+  );
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
-  const [assignedTo, setAssignedTo] = useState('');
+  const [assignedTo, setAssignedTo] = useState(() => {
+    const def = cachedUsers?.find((u) => u.role === 'user') || cachedUsers?.[0];
+    return def ? String(def.id) : '';
+  });
   const [priority, setPriority] = useState('MEDIUM');
   const [status, setStatus] = useState('TODO');
   const [dueDate, setDueDate] = useState(defaultDueDateInput);
